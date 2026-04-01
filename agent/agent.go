@@ -1,31 +1,41 @@
 package agent
 
 import (
+	"fmt"
 	"log"
 	"net/http"
+	"net/http/httputil"
+	"os"
+	"os/exec"
+	"strings"
 	"sync"
 )
 
-// AtlasAgent Atlas 守护进程主类
 type AtlasAgent struct {
-	cfg         *Config
-	httpAgent   *HTTPAgent
-	projectMgr  *ProjectManager
-	vncConfig   *VNCConfig
-	wifiSSID    string
+	cfg          *Config
+	httpAgent    *HTTPAgent
+	projectMgr   *ProjectManager
+	vncConfig    *VNCConfig
+	wifiSSID     string
 	wifiPassword string
-	mu          sync.RWMutex
+	mu           sync.RWMutex
 }
 
-// New 创建 AtlasAgent 实例
+type VNCConfig struct {
+	ServerAddr string
+}
+
+type WiFiConfig struct {
+	SSID      string `json:"ssid"`
+	Password  string `json:"password"`
+	Connected bool   `json:"connected"`
+}
+
 func New(cfg *Config) *AtlasAgent {
 	InitConfig(cfg)
 
-	// 创建项目目录
 	projectDir := "/opt/display/projects"
-	if err := mkdirAll(projectDir, 0755); err != nil {
-		log.Printf("创建项目目录失败: %v", err)
-	}
+	os.MkdirAll(projectDir, 0755)
 
 	agent := &AtlasAgent{
 		cfg:        cfg,
@@ -33,26 +43,20 @@ func New(cfg *Config) *AtlasAgent {
 		vncConfig:  NewVNCConfig(5900),
 	}
 
-	// 初始化 WiFi 配置（从环境变量或默认）
 	agent.wifiSSID = "Robot501-5G"
 	agent.wifiPassword = "jldxjqrmgc501"
-
-	// 创建 HTTP 服务
 	agent.httpAgent = NewHTTPAgent(agent)
 
 	return agent
 }
 
-// Start 启动 Agent
 func (a *AtlasAgent) Start() error {
 	log.Printf("初始化 Atlas Agent...")
 
-	// 启动 VNC 服务
 	if err := a.StartVNC(); err != nil {
 		log.Printf("VNC 启动失败: %v", err)
 	}
 
-	// 启动 HTTP 服务（在新 goroutine 中）
 	go func() {
 		addr := a.getListenAddr()
 		log.Printf("启动 HTTP 服务: %s", addr)
@@ -61,112 +65,164 @@ func (a *AtlasAgent) Start() error {
 		}
 	}()
 
-	// 等待服务就绪
 	log.Println("Agent 已就绪")
-
 	return nil
 }
 
-// Stop 停止 Agent
 func (a *AtlasAgent) Stop() {
 	log.Println("停止 Agent...")
-	// TODO: 清理资源
 }
 
-// GetStatus 获取设备状态
 func (a *AtlasAgent) GetStatus() DeviceStatus {
 	return a.projectMgr.GetStatus()
 }
 
-// ListProjects 列出所有项目
 func (a *AtlasAgent) ListProjects() []ProjectInfo {
 	return a.projectMgr.ListProjects()
 }
 
-// SwitchProject 切换项目
 func (a *AtlasAgent) SwitchProject(name string) error {
 	return a.projectMgr.SwitchProject(name)
 }
 
-// StartProject 启动项目
 func (a *AtlasAgent) StartProject(name string) error {
 	return a.projectMgr.StartProject(name)
 }
 
-// StopProject 停止项目
 func (a *AtlasAgent) StopProject(name string) error {
 	return a.projectMgr.StopProject(name)
 }
 
-// DeployProject 部署项目
 func (a *AtlasAgent) DeployProject(name, description, tarURL string) error {
 	return a.projectMgr.DeployProject(name, description, tarURL)
 }
 
-// UploadFile 上传文件
 func (a *AtlasAgent) UploadFile(reader interface{}, destPath, filename string) error {
-	// 类型断言
 	if r, ok := reader.(interface{ Read([]byte) (int, error) }); ok {
 		return a.projectMgr.UploadFile(r, destPath, filename)
 	}
 	return nil
 }
 
-// HandleVNC 处理 VNC 连接
 func (a *AtlasAgent) HandleVNC(w http.ResponseWriter, r *http.Request) {
-	a.httpAgent.handleVNC(w, r)
+	log.Printf("VNC 连接请求 from %s", r.RemoteAddr)
+
+	if !a.isVNCRunning() {
+		http.Error(w, "VNC 服务未运行", http.StatusServiceUnavailable)
+		return
+	}
+
+	proxy := httputil.ReverseProxy{
+		Director: func(req *http.Request) {
+			req.URL.Scheme = "ws"
+			req.URL.Host = a.vncConfig.ServerAddr
+			req.URL.Path = "/"
+		},
+	}
+
+	proxy.ServeHTTP(w, r)
 }
 
-// GetWiFiConfig 获取 WiFi 配置
+func (a *AtlasAgent) isVNCRunning() bool {
+	return true
+}
+
+func (a *AtlasAgent) StartVNC() error {
+	log.Printf("VNC 服务管理已初始化")
+	return nil
+}
+
 func (a *AtlasAgent) GetWiFiConfig() *WiFiConfig {
-	return &WiFiConfig{
+	config := &WiFiConfig{
 		SSID:      a.wifiSSID,
 		Password:  a.wifiPassword,
 		Connected: false,
 	}
+
+	cmd := exec.Command("nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi")
+	output, err := cmd.Output()
+	if err == nil {
+		lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+		for _, line := range lines {
+			parts := strings.Split(line, ":")
+			if len(parts) >= 2 && parts[0] == "yes" {
+				config.Connected = true
+				break
+			}
+		}
+	}
+
+	return config
 }
 
-// SetWiFiConfig 设置 WiFi 配置
 func (a *AtlasAgent) SetWiFiConfig(ssid, password string) error {
+	if ssid == "" {
+		return fmt.Errorf("SSID 不能为空")
+	}
+
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.wifiSSID = ssid
 	a.wifiPassword = password
-	return a.saveConfigLocked()
-}
 
-// saveConfigLocked 保存配置（需持有锁）
-func (a *AtlasAgent) saveConfigLocked() error {
 	configPath := "/etc/atlas-agent/config.json"
 	os.MkdirAll("/etc/atlas-agent", 0755)
 
-	config := struct {
-		DeviceName string `json:"device_name"`
-		HTTPPort   int    `json:"http_port"`
-		WiFi       struct {
-			SSID      string `json:"ssid"`
-			Password  string `json:"password"`
-		} `json:"wifi"`
-	}{
-		DeviceName: a.cfg.DeviceName,
-		HTTPPort:   a.cfg.HTTPPort,
-	}
-	config.WiFi.SSID = a.wifiSSID
-	config.WiFi.Password = a.wifiPassword
-
-	// 简化保存
 	data := []byte(fmt.Sprintf(`{"device_name":"%s","http_port":%d,"wifi":{"ssid":"%s","password":"%s"}}`,
 		a.cfg.DeviceName, a.cfg.HTTPPort, a.wifiSSID, a.wifiPassword))
 
-	return os.WriteFile(configPath, data, 0644)
+	err := os.WriteFile(configPath, data, 0644)
+	a.mu.Unlock()
+
+	if err != nil {
+		return fmt.Errorf("保存配置失败: %v", err)
+	}
+
+	return a.connectWiFi(ssid, password)
 }
 
-// getListenAddr 获取监听地址
+func (a *AtlasAgent) connectWiFi(ssid, password string) error {
+	log.Printf("正在连接 WiFi: %s", ssid)
+
+	exec.Command("nmcli", "dev", "wifi", "disconnect").Run()
+
+	cmd := exec.Command("nmcli", "dev", "wifi", "connect", ssid, "password", password)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("连接 WiFi 失败: %v, 输出: %s", err, string(output))
+	}
+
+	log.Printf("WiFi 连接成功: %s", ssid)
+	return nil
+}
+
+func (a *AtlasAgent) ScanWiFi() ([]string, error) {
+	cmd := exec.Command("nmcli", "-t", "-f", "SSID", "dev", "wifi", "list")
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("扫描 WiFi 失败: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	var networks []string
+	seen := make(map[string]bool)
+
+	for _, line := range lines {
+		ssid := strings.TrimSpace(line)
+		if ssid != "" && !seen[ssid] {
+			networks = append(networks, ssid)
+			seen[ssid] = true
+		}
+	}
+
+	return networks, nil
+}
+
 func (a *AtlasAgent) getListenAddr() string {
 	return fmt.Sprintf(":%d", a.cfg.HTTPPort)
 }
 
-// mkdirAll 递归创建目录
-func mkdirAll(path string, perm uint32) error {
-	return os.MkdirAll(path, os.FileMode(perm))
+func NewVNCConfig(port int) *VNCConfig {
+	return &VNCConfig{
+		ServerAddr: fmt.Sprintf("localhost:%d", port),
+	}
 }

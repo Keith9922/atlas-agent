@@ -2,9 +2,9 @@ package agent
 
 // Config Agent 配置
 type Config struct {
-	DeviceName string // 设备名称，如 atlas-1
-	HTTPPort   int    // HTTP 服务端口
-	ConfigFile string // 配置文件路径
+	DeviceName string
+	HTTPPort   int
+	ConfigFile string
 }
 
 // DeviceStatus 设备状态
@@ -14,31 +14,31 @@ type DeviceStatus struct {
 	IP             string  `json:"ip"`
 	CPU            float64 `json:"cpu"`
 	Memory         float64 `json:"memory"`
-	Temperature    float64 `json:"temperature"`    // 芯片温度
-	CurrentProject string  `json:"current_project"` // 当前运行项目
-	Status         string  `json:"status"`         // running/stopped/error
-	Uptime         int64   `json:"uptime"`         // 运行时间（秒）
+	Temperature    float64 `json:"temperature"`
+	CurrentProject string  `json:"current_project"`
+	Status         string  `json:"status"`
+	Uptime         int64   `json:"uptime"`
 }
 
 // ProjectInfo 项目信息
 type ProjectInfo struct {
-	Name        string `json:"name"`         // 项目名称
-	Description string `json:"description"` // 项目描述
-	Path        string `json:"path"`         // 部署路径
-	Status      string `json:"status"`       // running/stopped/none
-	PID         int    `json:"pid"`          // 进程 ID
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Path        string `json:"path"`
+	Status      string `json:"status"`
+	PID         int    `json:"pid"`
 }
 
 // SwitchRequest 切换项目请求
 type SwitchRequest struct {
-	Project string `json:"project"` // 项目名称
+	Project string `json:"project"`
 }
 
 // DeployRequest 部署项目请求
 type DeployRequest struct {
-	Name        string `json:"name"`        // 项目名称
-	Description string `json:"description"` // 项目描述
-	TarURL      string `json:"tar_url"`     // 压缩包下载地址
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	TarURL      string `json:"tar_url"`
 }
 
 // APIResponse API 通用响应
