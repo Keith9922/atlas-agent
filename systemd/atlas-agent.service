@@ -1,0 +1,24 @@
+[Unit]
+Description=Atlas Display Agent
+After=network.target NetworkManager-wait-online.service
+Wants=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/atlas-agent
+ExecStart=/opt/atlas-agent/agent --name atlas-1 --port 8080
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# 环境变量
+Environment="DEVICE_NAME=atlas-1"
+
+# 资源限制
+LimitNOFILE=65536
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

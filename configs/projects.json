@@ -1,0 +1,33 @@
+{
+  "projects": [
+    {
+      "name": "face-detection",
+      "description": "人脸检测与情感识别展示",
+      "path": "/opt/display/projects/face-detection",
+      "start_script": "start.sh",
+      "port": 3001
+    },
+    {
+      "name": "pose-estimation",
+      "description": "人体姿态识别展示",
+      "path": "/opt/display/projects/pose-estimation",
+      "start_script": "start.sh",
+      "port": 3002
+    },
+    {
+      "name": "style-transfer",
+      "description": "风格迁移艺术墙",
+      "path": "/opt/display/projects/style-transfer",
+      "start_script": "start.sh",
+      "port": 3003
+    },
+    {
+      "name": "particle-wall",
+      "description": "粒子可视化墙",
+      "path": "/opt/display/projects/particle-wall",
+      "start_script": "start.sh",
+      "port": 3004
+    }
+  ],
+  "default_project": "face-detection"
+}
