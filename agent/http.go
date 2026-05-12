@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strings"
 
 	"github.com/gorilla/mux"
 )
@@ -22,17 +21,25 @@ func NewHTTPAgent(agent *AtlasAgent) *HTTPAgent {
 }
 
 func (h *HTTPAgent) setupRoutes() {
+	h.mux.HandleFunc("/health", h.handleHealth).Methods("GET")
 	h.mux.HandleFunc("/api/status", h.handleStatus).Methods("GET")
 	h.mux.HandleFunc("/api/projects", h.handleProjects).Methods("GET")
 	h.mux.HandleFunc("/api/projects/deploy", h.handleDeploy).Methods("POST")
+	h.mux.HandleFunc("/api/projects/upload", h.handleProjectUpload).Methods("POST")
 	h.mux.HandleFunc("/api/switch", h.handleSwitch).Methods("POST")
 	h.mux.HandleFunc("/api/projects/{name}/start", h.handleProjectStart).Methods("POST")
 	h.mux.HandleFunc("/api/projects/{name}/stop", h.handleProjectStop).Methods("POST")
-	h.mux.HandleFunc("/vnc", h.handleVNC)
+	h.mux.HandleFunc("/api/projects/{name}/restart", h.handleProjectRestart).Methods("POST")
+	h.mux.HandleFunc("/api/projects/{name}", h.handleProjectDelete).Methods("DELETE")
+	h.mux.HandleFunc("/api/projects/{name}", h.handleProjectPatch).Methods("PATCH")
+	h.mux.HandleFunc("/api/projects/{name}/logs", h.handleProjectLogs).Methods("GET")
 	h.mux.HandleFunc("/api/files/upload", h.handleFileUpload).Methods("POST")
 	h.mux.HandleFunc("/api/wifi", h.handleWiFi).Methods("GET", "POST")
-	h.mux.HandleFunc("/health", h.handleHealth).Methods("GET")
-	h.mux.PathPrefix("/vnc/").Handler(http.StripPrefix("/vnc/", http.FileServer(http.Dir("/usr/share/novnc"))))
+	h.mux.HandleFunc("/api/system/reboot", h.handleSystemReboot).Methods("POST")
+	h.mux.HandleFunc("/api/system/shutdown", h.handleSystemShutdown).Methods("POST")
+	h.mux.HandleFunc("/api/system/logs", h.handleSystemLogs).Methods("GET")
+	h.mux.HandleFunc("/api/clipboard", h.handleClipboardGet).Methods("GET")
+	h.mux.HandleFunc("/api/clipboard", h.handleClipboardSet).Methods("POST")
 }
 
 func (h *HTTPAgent) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -66,8 +73,8 @@ func (h *HTTPAgent) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		h.jsonResponse(w, false, "无效的请求体", nil)
 		return
 	}
-	if req.Name == "" || req.TarURL == "" {
-		h.jsonResponse(w, false, "项目名称和 tar_url 不能为空", nil)
+	if req.Name == "" {
+		h.jsonResponse(w, false, "项目名称不能为空", nil)
 		return
 	}
 	if err := h.agent.DeployProject(req.Name, req.Description, req.TarURL); err != nil {
@@ -103,8 +110,158 @@ func (h *HTTPAgent) handleProjectStop(w http.ResponseWriter, r *http.Request) {
 	h.jsonResponse(w, true, fmt.Sprintf("项目 %s 已停止", name), nil)
 }
 
-func (h *HTTPAgent) handleVNC(w http.ResponseWriter, r *http.Request) {
-	h.agent.HandleVNC(w, r)
+func (h *HTTPAgent) handleProjectRestart(w http.ResponseWriter, r *http.Request) {
+	name := mux.Vars(r)["name"]
+	if name == "" {
+		h.jsonResponse(w, false, "项目名称不能为空", nil)
+		return
+	}
+	if err := h.agent.RestartProject(name); err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+	h.jsonResponse(w, true, fmt.Sprintf("项目 %s 已重启", name), nil)
+}
+
+func (h *HTTPAgent) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
+	name := mux.Vars(r)["name"]
+	if err := h.agent.DeleteProject(name); err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+	h.jsonResponse(w, true, fmt.Sprintf("项目 %s 已删除", name), nil)
+}
+
+func (h *HTTPAgent) handleProjectPatch(w http.ResponseWriter, r *http.Request) {
+	name := mux.Vars(r)["name"]
+	var req struct {
+		Description *string `json:"description,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		h.jsonResponse(w, false, "无效的请求体", nil)
+		return
+	}
+	if req.Description != nil {
+		if err := h.agent.SetProjectDescription(name, *req.Description); err != nil {
+			h.jsonResponse(w, false, err.Error(), nil)
+			return
+		}
+	}
+	h.jsonResponse(w, true, "已更新", nil)
+}
+
+func (h *HTTPAgent) handleProjectLogs(w http.ResponseWriter, r *http.Request) {
+	name := mux.Vars(r)["name"]
+	lines := 200
+	if v := r.URL.Query().Get("lines"); v != "" {
+		fmt.Sscanf(v, "%d", &lines)
+		if lines < 1 || lines > 5000 {
+			lines = 200
+		}
+	}
+	out, err := h.agent.ProjectLogs(name, lines)
+	if err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+	h.jsonResponse(w, true, "", out)
+}
+
+func (h *HTTPAgent) handleSystemReboot(w http.ResponseWriter, r *http.Request) {
+	h.jsonResponse(w, true, "盒子将在 2 秒后重启", nil)
+	go h.agent.SystemReboot()
+}
+
+func (h *HTTPAgent) handleSystemShutdown(w http.ResponseWriter, r *http.Request) {
+	h.jsonResponse(w, true, "盒子将在 2 秒后关机", nil)
+	go h.agent.SystemShutdown()
+}
+
+func (h *HTTPAgent) handleSystemLogs(w http.ResponseWriter, r *http.Request) {
+	unit := r.URL.Query().Get("unit")
+	if unit == "" {
+		unit = "atlas-agent"
+	}
+	lines := 200
+	if v := r.URL.Query().Get("lines"); v != "" {
+		fmt.Sscanf(v, "%d", &lines)
+		if lines < 1 || lines > 5000 {
+			lines = 200
+		}
+	}
+	out, err := h.agent.SystemUnitLogs(unit, lines)
+	if err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+	h.jsonResponse(w, true, "", out)
+}
+
+func (h *HTTPAgent) handleClipboardGet(w http.ResponseWriter, r *http.Request) {
+	text, err := h.agent.ClipboardGet()
+	if err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+	h.jsonResponse(w, true, "", map[string]string{"text": text})
+}
+
+func (h *HTTPAgent) handleClipboardSet(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		h.jsonResponse(w, false, "无效的请求体", nil)
+		return
+	}
+	if err := h.agent.ClipboardSet(req.Text); err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+	h.jsonResponse(w, true, "已写入剪贴板", nil)
+}
+
+// handleProjectUpload 接收 multipart 文件 (.tar.gz / .tgz / .zip)，
+// 解压到 /opt/display/projects/<name>/，可选 autostart=true 立即启动。
+func (h *HTTPAgent) handleProjectUpload(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(100 << 20); err != nil {
+		h.jsonResponse(w, false, "文件过大 (上限 100MB)", nil)
+		return
+	}
+	name := r.FormValue("name")
+	description := r.FormValue("description")
+	autostart := r.FormValue("autostart") == "true" || r.FormValue("autostart") == "1"
+
+	if name == "" {
+		h.jsonResponse(w, false, "缺少 name", nil)
+		return
+	}
+	if !isSafeProjectName(name) {
+		h.jsonResponse(w, false, "项目名非法（仅允许 a-z A-Z 0-9 _ - ）", nil)
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		h.jsonResponse(w, false, "未找到上传文件 (字段名: file)", nil)
+		return
+	}
+	defer file.Close()
+
+	if err := h.agent.UploadAndExtractProject(name, description, header.Filename, file); err != nil {
+		h.jsonResponse(w, false, err.Error(), nil)
+		return
+	}
+
+	if autostart {
+		if err := h.agent.SwitchProject(name); err != nil {
+			h.jsonResponse(w, true, fmt.Sprintf("项目 %s 部署成功，但启动失败: %v", name, err), nil)
+			return
+		}
+		h.jsonResponse(w, true, fmt.Sprintf("项目 %s 部署并已启动", name), nil)
+		return
+	}
+	h.jsonResponse(w, true, fmt.Sprintf("项目 %s 部署成功", name), nil)
 }
 
 func (h *HTTPAgent) handleFileUpload(w http.ResponseWriter, r *http.Request) {
@@ -135,8 +292,8 @@ func (h *HTTPAgent) handleWiFi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		SSID      string `json:"ssid"`
-		Password  string `json:"password"`
+		SSID     string `json:"ssid"`
+		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		h.jsonResponse(w, false, "无效的请求体", nil)
@@ -161,17 +318,4 @@ func (h *HTTPAgent) jsonResponse(w http.ResponseWriter, success bool, message st
 func (h *HTTPAgent) Start(addr string) error {
 	log.Printf("HTTP 服务监听: %s", addr)
 	return http.ListenAndServe(addr, h.mux)
-}
-
-func (h *HTTPAgent) GetRouter() *mux.Router {
-	return h.mux
-}
-
-func normalizePath(path string) string {
-	path = strings.TrimSpace(path)
-	path = strings.ReplaceAll(path, "..", "")
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	return path
 }

@@ -1,0 +1,18 @@
+[Unit]
+Description=Atlas noVNC (websockify -> x11vnc 5900)
+# 用 Wants= (弱依赖) 而非 Requires=，避免开机时和 atlas-vnc 的启动竞争窗口导致被跳过。
+# websockify 连不上 5900 会自动重试，所以两个 service 独立启动是安全的。
+After=atlas-vnc.service
+Wants=atlas-vnc.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/websockify --web=/usr/share/novnc 6080 127.0.0.1:5900
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

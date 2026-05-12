@@ -1,0 +1,8 @@
+[Unit]
+Description=Atlas: disable screen blanking, screensavers, and lockers on :0
+After=atlas-vnc.service
+Wants=atlas-vnc.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'AUTH=$(ls -1 /var/run/sddm/* 2>/dev/null | head -1); if [ -z "$AUTH" ]; then exit 0; fi; export DISPLAY=:0 XAUTHORITY="$AUTH"; xset s off 2>/dev/null || true; xset -dpms 2>/dev/null || true; xset s noblank 2>/dev/null || true; for p in xfce4-screensaver xscreensaver xfce4-power-manager gnome-screensaver mate-screensaver cinnamon-screensaver light-locker xss-lock xfce4-screensaver-command; do pids=$(pidof -x "$p" 2>/dev/null || true); if [ -n "$pids" ]; then kill -TERM $pids 2>/dev/null || true; fi; done; sleep 1; for p in xfce4-screensaver xscreensaver xfce4-power-manager gnome-screensaver mate-screensaver cinnamon-screensaver light-locker xss-lock; do pids=$(pidof -x "$p" 2>/dev/null || true); if [ -n "$pids" ]; then kill -KILL $pids 2>/dev/null || true; fi; done; for f in /etc/xdg/autostart/xfce4-screensaver.desktop /etc/xdg/autostart/xfce4-power-manager.desktop /etc/xdg/autostart/xscreensaver.desktop /etc/xdg/autostart/lxqt-xscreensaver-autostart.desktop /etc/xdg/autostart/lxqt-powermanagement.desktop; do if [ -f "$f" ] && ! grep -q "^Hidden=true" "$f"; then echo "Hidden=true" >> "$f"; fi; done; echo done'

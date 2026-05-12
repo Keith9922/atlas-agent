@@ -1,0 +1,20 @@
+[Unit]
+Description=Atlas Display Agent
+After=network.target NetworkManager-wait-online.service
+Wants=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/atlas-agent
+ExecStart=/opt/atlas-agent/agent --name __DEVICE_NAME__ --port 8080
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+LimitNOFILE=65536
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

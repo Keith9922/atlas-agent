@@ -1,0 +1,10 @@
+[Unit]
+Description=Atlas: re-apply noidle every minute (kill respawned screensavers)
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=60s
+Unit=atlas-noidle.service
+
+[Install]
+WantedBy=timers.target

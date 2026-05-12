@@ -18,6 +18,7 @@ type DeviceStatus struct {
 	CurrentProject string  `json:"current_project"`
 	Status         string  `json:"status"`
 	Uptime         int64   `json:"uptime"`
+	VNCPort        int     `json:"vnc_port"`
 }
 
 // ProjectInfo 项目信息
@@ -26,7 +27,6 @@ type ProjectInfo struct {
 	Description string `json:"description"`
 	Path        string `json:"path"`
 	Status      string `json:"status"`
-	PID         int    `json:"pid"`
 }
 
 // SwitchRequest 切换项目请求

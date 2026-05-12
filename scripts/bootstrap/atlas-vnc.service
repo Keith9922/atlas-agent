@@ -1,0 +1,19 @@
+[Unit]
+Description=Atlas x11vnc (share HDMI :0 session)
+After=graphical.target network.target display-manager.service
+Wants=graphical.target
+
+[Service]
+Type=simple
+User=root
+# 等 SDDM 创建 :0 的 xauth cookie
+ExecStartPre=/bin/bash -c 'for i in $(seq 1 60); do compgen -G "/var/run/sddm/*" >/dev/null && exit 0; sleep 1; done; exit 1'
+# 用通配符拿到当前的 SDDM cookie 路径
+ExecStart=/bin/bash -c 'AUTH=$(ls -1 /var/run/sddm/* 2>/dev/null | head -1); exec /usr/bin/x11vnc -display :0 -auth "$AUTH" -forever -shared -nopw -rfbport 5900 -listen 127.0.0.1 -quiet'
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+[Unit]
+Description=Atlas Display Project %i
+After=atlas-vnc.service graphical.target display-manager.service
+Wants=atlas-vnc.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/display/projects/%i
+# 等待 SDDM cookie 就绪
+ExecStartPre=/bin/bash -c 'for i in $(seq 1 60); do compgen -G "/var/run/sddm/*" >/dev/null && exit 0; sleep 1; done; exit 1'
+ExecStart=/bin/bash -c 'export DISPLAY=:0 XAUTHORITY=$(ls -1 /var/run/sddm/* 2>/dev/null | head -1); exec /bin/bash /opt/display/projects/%i/start.sh'
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
