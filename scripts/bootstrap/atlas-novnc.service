@@ -1,16 +1,17 @@
 [Unit]
 Description=Atlas noVNC (websockify -> x11vnc 5900)
-# 用 Wants= (弱依赖) 而非 Requires=，避免开机时和 atlas-vnc 的启动竞争窗口导致被跳过。
-# websockify 连不上 5900 会自动重试，所以两个 service 独立启动是安全的。
-After=atlas-vnc.service
-Wants=atlas-vnc.service
+# 完全独立启动：不依赖 atlas-vnc。
+# websockify 连不上 5900 会一直重试，atlas-vnc 一起来就连上 — 安全且对启动竞争免疫。
+After=network.target
 
 [Service]
 Type=simple
 User=root
 ExecStart=/usr/bin/websockify --web=/usr/share/novnc 6080 127.0.0.1:5900
 Restart=always
-RestartSec=5
+RestartSec=3
+# 关掉重启速率限制 — 不希望被 systemd 因为"重启太频繁"而停止
+StartLimitIntervalSec=0
 StandardOutput=journal
 StandardError=journal
 
